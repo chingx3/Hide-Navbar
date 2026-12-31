@@ -79,82 +79,90 @@ compile_and_sign_overlay() {
 
 API=$(getprop ro.build.version.sdk)
 
+pkg_installed() {
+    pm path "$1" >/dev/null 2>&1
+}
+
 # Prepare clean directories
 rm -rf "$MODPATH"/unsigned*.apk
 rm -rf "$MODPATH"/compiled*
 rm -rf "$MODPATH"/system/app
 mkdir -p "$MODPATH"/system/app
 
-rm -rf "$MODPATH"/Mods/Qtmp
+rm -rf "$MODPATH"/Mods/Qtmp "$MODPATH"/Mods/HPS1tmp "$MODPATH"/Mods/HPS2tmp
 mkdir -p "$MODPATH"/Mods/Qtmp
 cp -rf "$MODPATH"/Mods/QS/* "$MODPATH"/Mods/Qtmp/
 
-# Target XML dimension resource paths
+# Target XML dimension resource path
 RES="$MODPATH"/Mods/Qtmp/res/values/dimens.xml
-PIXEL="$MODPATH"/Mods/HPS1/res/values/dimens.xml
-STOCK="$MODPATH"/Mods/HPS2/res/values/dimens.xml
-SONY="$MODPATH"/Mods/HPS3/res/values/dimens.xml
-OP="$MODPATH"/Mods/HPS4/res/values/dimens.xml
-NOTHING="$MODPATH"/Mods/HPS5/res/values/dimens.xml
-HYPER="$MODPATH"/Mods/HPS6/res/values/dimens.xml
-XOS="$MODPATH"/Mods/HPS7/res/values/dimens.xml
 
 if [ "$API" -ge 29 ]; then
-    # Inject user settings into temporary overlay sources
-    sed -i -e "s/0.3/$BH/g" -e "s/0.1/$FH/g" -e "s/0.2/$GS/g" "$RES"
-    for file in "$PIXEL" "$STOCK" "$SONY" "$OP" "$NOTHING" "$HYPER" "$XOS"; do
-        sed -i -e "s/0.2/$BH/g" -e "s/0.1/$FH/g" "$file"
-    done
+    # Compute taskbar_stashed_size:
+    # On Android 15+ (API 35+), unified Taskbar requires height > 0 (sideHint=BOTTOM)
+    # or Quickstep LauncherSwipeHandlerV2 stalls on LAST_TASK when cancelling Recents.
+    # Using literal 1px keeps it to 1 physical pixel across all screen densities.
+    if [ "$BH" = "0" ] || [ "$BH" = "0.0" ]; then
+        if [ "$API" -ge 35 ]; then
+            TBS="1px"
+        else
+            TBS="0.0dp"
+        fi
+    else
+        TBS="${BH}dp"
+    fi
 
-    # Generate density/dimension subdirectories dynamically via loops
-    for num in 1 2 3 4 5 6 7; do
-        mkdir -p "$MODPATH"/Mods/HPS${num}/res/values-sw600dp-land/
-    done
+    if [ "$API" -lt 32 ]; then
+        sed -i '/taskbar_stashed_size/d' "$RES"
+    else
+        sed -i -e "s/0\.4dp/$TBS/g" "$RES"
+    fi
+
+    # Inject user settings into temporary overlay source (escape dots for exact match)
+    sed -i -e "s/0\.3/$BH/g" -e "s/0\.1/$FH/g" -e "s/0\.2/$GS/g" "$RES"
+
     for config in sw900dp sw600dp 440dpi xhdpi xxhdpi xxxhdpi; do
         mkdir -p "$MODPATH"/Mods/Qtmp/res/values-${config}/
+        cp -rf "$RES" "$MODPATH"/Mods/Qtmp/res/values-${config}/
     done
 
-    # FIX: Prepare target directories directly inside system/app/
-    mkdir -p "$MODPATH"/system/app/NavigationBarModeGestura/ \
-             "$MODPATH"/system/app/P/ \
-             "$MODPATH"/system/app/L/ \
-             "$MODPATH"/system/app/O/ \
-             "$MODPATH"/system/app/S/ \
-             "$MODPATH"/system/app/N/ \
-             "$MODPATH"/system/app/H/ \
-             "$MODPATH"/system/app/X/
-
-    mkdir -p "$MODPATH"/compiled
-    for num in 2 3 4 5 6 7 8 9; do
-        mkdir -p "$MODPATH"/compiled${num}
-    done
-
-    # Synchronize dimensions layout changes
-    for num in 1 2 3 4 5 6 7; do
-        cp -rf "$MODPATH"/Mods/HPS${num}/res/values/dimens.xml "$MODPATH"/Mods/HPS${num}/res/values-sw600dp-land/
-    done
-    for config in sw900dp sw600dp 440dpi xhdpi xxhdpi xxxhdpi; do
-        cp -rf "$MODPATH"/Mods/Qtmp/res/values/dimens.xml "$MODPATH"/Mods/Qtmp/res/values-${config}/
-    done
-
-    # FIX: Compile overlays DIRECTLY to their system/app/ destinations
+    mkdir -p "$MODPATH"/system/app/NavigationBarModeGestura/ "$MODPATH"/compiled
     compile_and_sign_overlay "Qtmp" "unsigned.apk" "system/app/NavigationBarModeGestura/NavigationBarModeGesturalOverlay.apk" "compiled" || { echo "Failed to compile Qtmp"; exit 1; }
-    compile_and_sign_overlay "HPS1" "unsigned2.apk" "system/app/P/Pixel.apk" "compiled2" || { echo "Failed to compile HPS1"; exit 1; }
-    compile_and_sign_overlay "HPS2" "unsigned3.apk" "system/app/L/L3.apk" "compiled3" || { echo "Failed to compile HPS2"; exit 1; }
-    compile_and_sign_overlay "HPS3" "unsigned4.apk" "system/app/S/Sony.apk" "compiled4" || { echo "Failed to compile HPS3"; exit 1; }
-    compile_and_sign_overlay "HPS4" "unsigned5.apk" "system/app/O/O.apk" "compiled5" || { echo "Failed to compile HPS4"; exit 1; }
-    compile_and_sign_overlay "HPS5" "unsigned6.apk" "system/app/N/N.apk" "compiled6" || { echo "Failed to compile HPS5"; exit 1; }
-    compile_and_sign_overlay "HPS6" "unsigned7.apk" "system/app/H/Hyper.apk" "compiled7" || { echo "Failed to compile HPS6"; exit 1; }
-    compile_and_sign_overlay "HPS7" "unsigned8.apk" "system/app/X/Xos.apk" "compiled8" || { echo "Failed to compile HPS7"; exit 1; }
+
+    # Legacy Android 10-14 (API < 35) AOSP / Pixel Launcher overlays:
+    # Copy to temporary folders so source templates in Mods/HPS* are never mutated in-place,
+    # and only compile for launchers actually installed on this ROM.
+    if [ "$API" -lt 35 ]; then
+        if pkg_installed "com.google.android.apps.nexuslauncher"; then
+            cp -rf "$MODPATH"/Mods/HPS1 "$MODPATH"/Mods/HPS1tmp
+            sed -i -e "s/0\.2/$BH/g" -e "s/0\.1/$FH/g" "$MODPATH"/Mods/HPS1tmp/res/values/dimens.xml
+            mkdir -p "$MODPATH"/Mods/HPS1tmp/res/values-sw600dp-land/ "$MODPATH"/system/app/P/ "$MODPATH"/compiled2
+            cp -rf "$MODPATH"/Mods/HPS1tmp/res/values/dimens.xml "$MODPATH"/Mods/HPS1tmp/res/values-sw600dp-land/
+            compile_and_sign_overlay "HPS1tmp" "unsigned2.apk" "system/app/P/Pixel.apk" "compiled2" || { echo "Failed to compile HPS1"; exit 1; }
+        fi
+        if pkg_installed "com.android.launcher3"; then
+            cp -rf "$MODPATH"/Mods/HPS2 "$MODPATH"/Mods/HPS2tmp
+            sed -i -e "s/0\.2/$BH/g" -e "s/0\.1/$FH/g" "$MODPATH"/Mods/HPS2tmp/res/values/dimens.xml
+            mkdir -p "$MODPATH"/Mods/HPS2tmp/res/values-sw600dp-land/ "$MODPATH"/system/app/L/ "$MODPATH"/compiled3
+            cp -rf "$MODPATH"/Mods/HPS2tmp/res/values/dimens.xml "$MODPATH"/Mods/HPS2tmp/res/values-sw600dp-land/
+            compile_and_sign_overlay "HPS2tmp" "unsigned3.apk" "system/app/L/L3.apk" "compiled3" || { echo "Failed to compile HPS2"; exit 1; }
+        fi
+    else
+        echo "API $API: Using framework taskbar_stashed_size=$TBS (skipping HPS1/HPS2 to preserve Taskbar/Recents animations)."
+    fi
 
     if [ "$HKB" = true ]; then
-        mkdir -p "$MODPATH"/system/app/HTK/
+        mkdir -p "$MODPATH"/system/app/HTK/ "$MODPATH"/compiled9
         compile_and_sign_overlay "HKBT" "unsigned9.apk" "system/app/HTK/HTK.apk" "compiled9" || { echo "Failed to compile HKBT"; exit 1; }
     fi
 
-    # FIX: Cleanly copy conditional extras directly to system/app/ while blocking Q, QS, and Qtmp
+    # Copy AOSP / Pixel pill-hiding overlays only when their target launcher/package is installed
     for var in "$VAR3" "$VAR4" "$VAR5"; do
-        if [ "$var" != "a" ] && [ "$var" != "Q" ] && [ "$var" != "QS" ] && [ "$var" != "Qtmp" ] && [ -d "$MODPATH"/Mods/"$var" ]; then
+        case "$var" in
+            a|Q|QS|Qtmp|"") continue ;;
+            PH) pkg_installed "com.google.android.apps.nexuslauncher" || continue ;;
+            HL) pkg_installed "com.android.launcher3" || continue ;;
+        esac
+        if [ -d "$MODPATH"/Mods/"$var" ]; then
             mkdir -p "$MODPATH"/system/app/"$var"
             cp -rf "$MODPATH"/Mods/"$var"/. "$MODPATH"/system/app/"$var"/ 2>/dev/null
         fi
@@ -166,10 +174,10 @@ if [ "$API" -ge 29 ]; then
     fi
 fi
 
-# Clean up temporary build folders AND leftover Qtmp source
+# Clean up temporary build folders
 rm -rf "$MODPATH"/compiled*
 rm -rf "$MODPATH"/unsigned*.apk
-rm -rf "$MODPATH"/Mods/Qtmp
+rm -rf "$MODPATH"/Mods/Qtmp "$MODPATH"/Mods/HPS1tmp "$MODPATH"/Mods/HPS2tmp
 
 # Apply dynamic (rebootless) back gesture configuration
 if [ "$DBG" = true ]; then

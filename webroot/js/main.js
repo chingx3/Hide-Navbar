@@ -39,7 +39,8 @@ const translations = {
     btn_apply: "Apply & Reboot",
     toast_saved: "Settings applied! Rebooting...",
     toast_rebooting: "Rebooting...",
-    toast_error: "An error occurred: "
+    toast_error: "An error occurred: ",
+    applied_instantly: "Back gesture updated!"
   },
   de: {
     ui_title: "NavTweaks Einstellungen",
@@ -565,13 +566,13 @@ async function loadCurrentConfig() {
   } else if (sensVal === 0) {
     // Home Gestures Disabled
     elements.opt_disable_home.checked = true;
-    const def = 18.0;
-    elements.opt_gesture_sensitivity.value = def;
+    elements.opt_gesture_sensitivity.disabled = true;
     elements.val_gesture_sensitivity.textContent = '0 (Disabled)';
   } else {
     // Defaults
     const def = 18.0;
     elements.opt_gesture_sensitivity.value = def;
+    elements.opt_gesture_sensitivity.disabled = false;
     elements.val_gesture_sensitivity.textContent = def;
     elements.opt_disable_home.checked = false;
   }
@@ -664,9 +665,11 @@ function setupEventListeners() {
   // Disable home gestures toggle
   elements.opt_disable_home.addEventListener('change', e => {
     if (e.target.checked) {
+      elements.opt_gesture_sensitivity.disabled = true;
       elements.val_gesture_sensitivity.textContent = '0 (Disabled)';
       currentConfig.GS = 0;
     } else {
+      elements.opt_gesture_sensitivity.disabled = false;
       elements.val_gesture_sensitivity.textContent = elements.opt_gesture_sensitivity.value;
       currentConfig.GS = parseFloat(elements.opt_gesture_sensitivity.value);
     }
@@ -687,18 +690,9 @@ function setupEventListeners() {
     const val = parseFloat(e.target.value);
     elements.val_keyboard_space.textContent = val;
     currentConfig.FH = val;
-    
+
     toggleKeyboardButtonsVisibility(val > 0);
-    
-    if (val === 0) {
-      currentConfig.HKB = true;
-      currentConfig.VAR5 = 'HL';
-      currentConfig.VAR4 = 'PH';
-      currentConfig.VAR3 = 'a';
-      currentConfig.HD = true;
-    } else {
-      updatePillAndButtonsConfig();
-    }
+    // Do not silently mutate HKB, HD, VAR3, VAR4, or VAR5 when sliding FH.
     checkChanges();
   });
 
@@ -812,7 +806,17 @@ async function applyBackGesturesInstantly(disabled, side) {
       await exec('settings delete secure back_gesture_inset_scale_left');
       await exec('settings delete secure back_gesture_inset_scale_right');
     }
-    toast(dict.applied_instantly);
+    // Persist DBG and SD immediately so reloading WebUI or rebooting keeps them.
+    const safeSide = side === 'l' ? 'l' : 'b';
+    await exec(
+      `if [ -f /data/adb/HideNavBar_config.sh ]; then ` +
+      `grep -q '^DBG=' /data/adb/HideNavBar_config.sh && sed -i 's/^DBG=.*/DBG=${disabled}/' /data/adb/HideNavBar_config.sh || echo 'DBG=${disabled}' >> /data/adb/HideNavBar_config.sh; ` +
+      `grep -q '^SD=' /data/adb/HideNavBar_config.sh && sed -i 's/^SD=.*/SD=${safeSide}/' /data/adb/HideNavBar_config.sh || echo 'SD=${safeSide}' >> /data/adb/HideNavBar_config.sh; ` +
+      `fi`
+    );
+    originalConfig.DBG = disabled;
+    originalConfig.SD = safeSide;
+    toast(dict.applied_instantly || translations.en.applied_instantly);
   } catch (err) {
     console.error('Failed to apply back gesture scale secure settings', err);
   }
@@ -845,16 +849,16 @@ async function saveAndRecompile() {
   const dict = translations[systemLanguage] || translations.en;
   
   try {
-    // Resolve dynamic combinations for theme matching / GCam fix
+    // Only bump 0 -> 1.0 for GCAM theme matching; never overwrite non-zero user values.
     let bhVal = currentConfig.BH;
     let fhVal = currentConfig.FH;
-    
+
     if (currentConfig.GCAM) {
-      if (fhVal === 0 || fhVal === 0.0 || fhVal === '0' || fhVal === '0.0') {
+      if (parseFloat(bhVal) === 0) {
         bhVal = 1.0;
+      }
+      if (parseFloat(fhVal) === 0) {
         fhVal = 1.0;
-      } else {
-        bhVal = 1.0;
       }
     }
     

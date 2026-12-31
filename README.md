@@ -5,8 +5,17 @@
 This Magisk Module lets you tweak the appearence of Android 10-15's navigation bar.
 
 ## Requirements
-- Android 10-15
+- Android 10-17
 - Magisk 20+ or KernelSU (likely Apatch as well)
+
+## Fork Notes
+Modified with Gemini 4 for AOSP / Custom ROMs on Android 10-17 (tested on Mi 9T running PixelOS 17.2):
+- Sets framework `taskbar_stashed_size` to `1px` when hiding the navbar (`BH=0`) on Android 15+ (API 35+), keeping `navigationBars` at 1 physical pixel with `sideHint=BOTTOM` so Quickstep `LauncherSwipeHandlerV2` never stalls on `LAST_TASK` when cancelling Recents, while eliminating the `24dp` bottom gap.
+- Skips legacy `HPS1` (`dan.overlayd`) and `HPS2` (`dan.aosp`) launcher size overlays on API 35+ (preserving Taskbar/Recents animations on both Pixel Launcher and AOSP Launcher3 ROMs).
+- Auto-detects installed AOSP/Pixel packages via `pm path` in `compile_overlays.sh`, avoids mutating `Mods/HPS*` templates in-place, and skips unused OEM overlays.
+- Updates `tools/service.sh` to only enable installed overlays (reducing `logcat` spam).
+- Fixes WebUI config bugs in `webroot/js/main.js` (`GCAM` overwriting non-zero `BH`/`FH`, `FH=0` mutating `HKB`/`HD`/`VAR3-5`, `DBG`/`SD` not persisted, missing `applied_instantly` toast key, and `GS=0` slider state).
+- Escapes regex dots in `sed` replacements inside `compile_overlays.sh` and removes upstream `updateJson` from `module.prop`.
 
 ## Installation 
 1. Flash the module
