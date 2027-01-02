@@ -39,6 +39,7 @@ INSTALLED_OVERLAYS=$(cmd overlay list 2>/dev/null)
 
 OVERLAYS="
 com.android.internal.systemui.navobar.gestural
+com.android.internal.systemui.navbar.transparent
 com.dan.overlayi
 dan.overlaya
 dan.overlayb

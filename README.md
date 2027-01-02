@@ -11,6 +11,7 @@ This Magisk Module lets you tweak the appearence of Android 10-15's navigation b
 ## Fork Notes
 Modified with Gemini 4 for AOSP / Custom ROMs on Android 10-17 (tested on Mi 9T running PixelOS 17.2):
 - Sets framework `taskbar_stashed_size` to `1px` when hiding the navbar (`BH=0`) on Android 15+ (API 35+), keeping `navigationBars` at 1 physical pixel with `sideHint=BOTTOM` so Quickstep `LauncherSwipeHandlerV2` never stalls on `LAST_TASK` when cancelling Recents, while eliminating the `24dp` bottom gap.
+- Sets `config_navBarDefaultTransparent=true` on Android 14+ (API 34+) and enables `com.android.internal.systemui.navbar.transparent` when present to prevent the brief black 1px flash during app Starting Windows.
 - Skips legacy `HPS1` (`dan.overlayd`) and `HPS2` (`dan.aosp`) launcher size overlays on API 35+ (preserving Taskbar/Recents animations on both Pixel Launcher and AOSP Launcher3 ROMs).
 - Auto-detects installed AOSP/Pixel packages via `pm path` in `compile_overlays.sh`, avoids mutating `Mods/HPS*` templates in-place, and skips unused OEM overlays.
 - Updates `tools/service.sh` to only enable installed overlays (reducing `logcat` spam).

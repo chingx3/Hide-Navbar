@@ -117,6 +117,10 @@ if [ "$API" -ge 29 ]; then
         sed -i -e "s/0\.4dp/$TBS/g" "$RES"
     fi
 
+    if [ "$API" -lt 34 ]; then
+        sed -i '/config_navBarDefaultTransparent/d' "$MODPATH"/Mods/Qtmp/res/values/bools.xml
+    fi
+
     # Inject user settings into temporary overlay source (escape dots for exact match)
     sed -i -e "s/0\.3/$BH/g" -e "s/0\.1/$FH/g" -e "s/0\.2/$GS/g" "$RES"
 
