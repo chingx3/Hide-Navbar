@@ -64,9 +64,11 @@ GCAM=false
 SS=false
 HIDE=false
 
+USE_SAVED_CONFIG=false
 if [ -f /data/adb/HideNavBar_config.sh ]; then
     ui_print "     Loading saved configuration..."
     . /data/adb/HideNavBar_config.sh
+    USE_SAVED_CONFIG=true
 else
     # First time installation: fall back to volume key prompts
 
@@ -158,15 +160,10 @@ else
     fi
 
     # Step H: Workaround theme pill (GCam Fix)
+    # Applied at compile time in compile_overlays.sh without overwriting BH/FH
     if [ "$SS" = true ] ; then
          cat "$LNG"9.txt
          if $VKSEL; then
-          if [ "$FH" = "0" ] || [ "$FH" = "0.0" ] ; then
-          BH=1.0
-          FH=1.0
-          else
-          BH=1.0
-          fi
           GCAM=true
          else
           GCAM=false
@@ -182,14 +179,13 @@ else
     fi
 
     # Step J: Disable back gesture (Android 11+ R+)
+    # Actual secure settings are backed up and applied by compile_overlays.sh
     if [ "$API" -ge 30 ] ; then
          cat "$LNG"5.txt
          if $VKSEL; then
          DBG=true
          else
          DBG=false
-         settings delete secure back_gesture_inset_scale_left >/dev/null 2>&1
-         settings delete secure back_gesture_inset_scale_right >/dev/null 2>&1
          fi
     fi
 
@@ -198,40 +194,47 @@ else
          cat "$LNG"6.txt
          if $VKSEL; then
          SD=l
-         settings put secure back_gesture_inset_scale_left -1 >/dev/null 2>&1
          else
          SD=b
-         settings put secure back_gesture_inset_scale_left -1 >/dev/null 2>&1
-         settings put secure back_gesture_inset_scale_right -1 >/dev/null 2>&1
          fi
     fi
 
     if [ "$DBG" = true ] ; then
         cat "$LNG"7.txt
     fi
-    
-    # Save parameters
-    echo "GS=$GS" > /data/adb/HideNavBar_config.sh
-    echo "BH=$BH" >> /data/adb/HideNavBar_config.sh
-    echo "FH=$FH" >> /data/adb/HideNavBar_config.sh
-    echo "HKB=$HKB" >> /data/adb/HideNavBar_config.sh
-    echo "DBG=$DBG" >> /data/adb/HideNavBar_config.sh
-    echo "SD=$SD" >> /data/adb/HideNavBar_config.sh
-    echo "HD=$HD" >> /data/adb/HideNavBar_config.sh
-    echo "VAR3=$VAR3" >> /data/adb/HideNavBar_config.sh
-    echo "VAR4=$VAR4" >> /data/adb/HideNavBar_config.sh
-    echo "VAR5=$VAR5" >> /data/adb/HideNavBar_config.sh
-    echo "GCAM=$GCAM" >> /data/adb/HideNavBar_config.sh
+
+    # Stage parameters to temporary config; promote only after compilation succeeds
+    cat <<EOF > /data/adb/HideNavBar_config.sh.tmp
+GS=$GS
+BH=$BH
+FH=$FH
+HKB=$HKB
+DBG=$DBG
+SD=$SD
+HD=$HD
+VAR3=$VAR3
+VAR4=$VAR4
+VAR5=$VAR5
+GCAM=$GCAM
+EOF
 fi
 
 # ----------------------------------------------------------------------------------------
 # 2. COMPILE OVERLAYS AND RUN DEPLOYMENT
 # ----------------------------------------------------------------------------------------
 ui_print "     Compiling overlays..."
-sh "$MODPATH"/compile_overlays.sh
+if [ "$USE_SAVED_CONFIG" = true ]; then
+    sh "$MODPATH"/compile_overlays.sh /data/adb/HideNavBar_config.sh || abort "! Overlay compilation failed!"
+else
+    if ! sh "$MODPATH"/compile_overlays.sh /data/adb/HideNavBar_config.sh.tmp; then
+        rm -f /data/adb/HideNavBar_config.sh.tmp
+        abort "! Overlay compilation failed!"
+    fi
+    mv -f /data/adb/HideNavBar_config.sh.tmp /data/adb/HideNavBar_config.sh || abort "! Failed to save configuration!"
+fi
 
 # Deploy boot-service runner script to module root
-cp -rf "$MODPATH"/tools/service.sh "$MODPATH"
+cp -rf "$MODPATH"/tools/service.sh "$MODPATH" || abort "! Failed to deploy service.sh!"
 
 # ----------------------------------------------------------------------------------------
 # 3. KERNELSU SYSTEMUI PERMISSIONS WARNING

@@ -798,35 +798,98 @@ function toggleBackSideVisibility(show) {
   }
 }
 
-// 6. Instant back gesture actions
+// 6. Instant back gesture actions (with original-value backup/restore and errno check)
 async function applyBackGesturesInstantly(disabled, side) {
+  const dict = translations[systemLanguage] || translations.en;
+  const safeSide = side === 'l' ? 'l' : 'b';
+  const safeDisabled = disabled ? 'true' : 'false';
+  const cmd = `
+BACK_BACKUP="/data/adb/HideNavBar_back_backup.sh"
+MANAGED_LEFT=false; MANAGED_RIGHT=false; ORIG_LEFT="__UNSET__"; ORIG_RIGHT="__UNSET__"
+[ -f "$BACK_BACKUP" ] && . "$BACK_BACKUP"
+
+disable_side() {
+  local s="$1" k="back_gesture_inset_scale_$1" cur
+  cur=$(settings get secure "$k" 2>/dev/null | tr -d '\\r')
+  if [ "$s" = "left" ]; then
+    if [ "$MANAGED_LEFT" != true ]; then
+      if [ -z "$cur" ] || [ "$cur" = "null" ]; then ORIG_LEFT="__UNSET__"; elif [ "$cur" != "-1" ]; then ORIG_LEFT="$cur"; fi
+      MANAGED_LEFT=true
+    fi
+  else
+    if [ "$MANAGED_RIGHT" != true ]; then
+      if [ -z "$cur" ] || [ "$cur" = "null" ]; then ORIG_RIGHT="__UNSET__"; elif [ "$cur" != "-1" ]; then ORIG_RIGHT="$cur"; fi
+      MANAGED_RIGHT=true
+    fi
+  fi
+  settings put secure "$k" -1
+}
+
+restore_side() {
+  local s="$1" k="back_gesture_inset_scale_$1" m o cur
+  if [ "$s" = "left" ]; then m="$MANAGED_LEFT"; o="$ORIG_LEFT"; else m="$MANAGED_RIGHT"; o="$ORIG_RIGHT"; fi
+  [ "$m" = true ] || return 0
+  cur=$(settings get secure "$k" 2>/dev/null | tr -d '\\r')
+  if [ "$cur" = "-1" ]; then
+    if [ "$o" = "__UNSET__" ] || [ -z "$o" ]; then
+      settings delete secure "$k"
+    else
+      settings put secure "$k" "$o"
+    fi
+  fi
+  if [ "$s" = "left" ]; then MANAGED_LEFT=false; ORIG_LEFT="__UNSET__"; else MANAGED_RIGHT=false; ORIG_RIGHT="__UNSET__"; fi
+}
+
+if [ "${safeDisabled}" = "true" ]; then
+  disable_side left || exit 1
+  if [ "${safeSide}" = "l" ]; then
+    restore_side right || exit 1
+  else
+    disable_side right || exit 1
+  fi
+else
+  restore_side left || exit 1
+  restore_side right || exit 1
+fi
+
+if [ "$MANAGED_LEFT" = true ] || [ "$MANAGED_RIGHT" = true ]; then
+  cat <<EOF > "$BACK_BACKUP" || exit 1
+MANAGED_LEFT=$MANAGED_LEFT
+MANAGED_RIGHT=$MANAGED_RIGHT
+ORIG_LEFT='$ORIG_LEFT'
+ORIG_RIGHT='$ORIG_RIGHT'
+EOF
+else
+  rm -f "$BACK_BACKUP"
+fi
+
+if [ -f /data/adb/HideNavBar_config.sh ]; then
+  (grep -q '^DBG=' /data/adb/HideNavBar_config.sh && sed -i 's/^DBG=.*/DBG=${safeDisabled}/' /data/adb/HideNavBar_config.sh || echo 'DBG=${safeDisabled}' >> /data/adb/HideNavBar_config.sh) || exit 1
+  (grep -q '^SD=' /data/adb/HideNavBar_config.sh && sed -i 's/^SD=.*/SD=${safeSide}/' /data/adb/HideNavBar_config.sh || echo 'SD=${safeSide}' >> /data/adb/HideNavBar_config.sh) || exit 1
+fi
+`;
+
   try {
-    const dict = translations[systemLanguage] || translations.en;
-    if (disabled) {
-      if (side === 'l') {
-        await exec('settings put secure back_gesture_inset_scale_left -1');
-        await exec('settings delete secure back_gesture_inset_scale_right');
-      } else {
-        await exec('settings put secure back_gesture_inset_scale_left -1');
-        await exec('settings put secure back_gesture_inset_scale_right -1');
-      }
-    } else {
-      await exec('settings delete secure back_gesture_inset_scale_left');
-      await exec('settings delete secure back_gesture_inset_scale_right');
+    const res = await exec(cmd);
+    if (res.errno !== 0) {
+      throw new Error(res.stderr || `Exit code ${res.errno}`);
     }
-    // Persist DBG and SD immediately so reloading WebUI or rebooting keeps them.
-    const safeSide = side === 'l' ? 'l' : 'b';
-    await exec(
-      `if [ -f /data/adb/HideNavBar_config.sh ]; then ` +
-      `grep -q '^DBG=' /data/adb/HideNavBar_config.sh && sed -i 's/^DBG=.*/DBG=${disabled}/' /data/adb/HideNavBar_config.sh || echo 'DBG=${disabled}' >> /data/adb/HideNavBar_config.sh; ` +
-      `grep -q '^SD=' /data/adb/HideNavBar_config.sh && sed -i 's/^SD=.*/SD=${safeSide}/' /data/adb/HideNavBar_config.sh || echo 'SD=${safeSide}' >> /data/adb/HideNavBar_config.sh; ` +
-      `fi`
-    );
     originalConfig.DBG = disabled;
     originalConfig.SD = safeSide;
+    currentConfig.DBG = disabled;
+    currentConfig.SD = safeSide;
     toast(dict.applied_instantly || translations.en.applied_instantly);
   } catch (err) {
     console.error('Failed to apply back gesture scale secure settings', err);
+    // Revert UI state to last confirmed values
+    const prevDbg = (originalConfig.DBG === 'true' || originalConfig.DBG === true);
+    const prevSide = originalConfig.SD === 'l' ? 'l' : 'b';
+    currentConfig.DBG = prevDbg;
+    currentConfig.SD = prevSide;
+    elements.opt_disable_back.checked = prevDbg;
+    elements.opt_back_side.value = prevSide;
+    toggleBackSideVisibility(prevDbg);
+    toast(dict.toast_error + err.message);
   }
 }
 
@@ -852,28 +915,16 @@ function checkChanges() {
   }
 }
 
-// 8. Write config to disk & run apply_settings compiler
+// 8. Stage config, compile atomically, promote config, then reboot
 async function saveAndRecompile() {
   const dict = translations[systemLanguage] || translations.en;
   elements.btn_apply.disabled = true;
 
   try {
-    // Only bump 0 -> 1.0 for GCAM theme matching; never overwrite non-zero user values.
-    let bhVal = currentConfig.BH;
-    let fhVal = currentConfig.FH;
-
-    if (currentConfig.GCAM) {
-      if (parseFloat(bhVal) === 0) {
-        bhVal = 1.0;
-      }
-      if (parseFloat(fhVal) === 0) {
-        fhVal = 1.0;
-      }
-    }
-    
+    // Store the user's true BH/FH values; compile_overlays.sh applies GCAM 0->1.0 at compile time
     const configContent = `GS=${currentConfig.GS}
-BH=${bhVal}
-FH=${fhVal}
+BH=${currentConfig.BH}
+FH=${currentConfig.FH}
 HKB=${currentConfig.HKB}
 DBG=${currentConfig.DBG}
 SD=${currentConfig.SD}
@@ -883,22 +934,37 @@ VAR4=${currentConfig.VAR4}
 VAR5=${currentConfig.VAR5}
 GCAM=${currentConfig.GCAM}`;
 
-    // Write config file to data path safely via heredoc
-    const writeCmd = await exec(`cat <<'EOF' > /data/adb/HideNavBar_config.sh\n${configContent}\nEOF`);
+    const tmpCfg = '/data/adb/HideNavBar_config.sh.tmp';
+    const finalCfg = '/data/adb/HideNavBar_config.sh';
+
+    // 1. Write candidate config to temporary path
+    const writeCmd = await exec(`cat <<'EOF' > ${tmpCfg}\n${configContent}\nEOF`);
     if (writeCmd.errno !== 0) {
-      throw new Error(`Failed to write config file: ${writeCmd.stderr}`);
+      throw new Error(`Failed to write temporary config: ${writeCmd.stderr || writeCmd.errno}`);
     }
 
+    // 2. Compile overlays atomically using candidate config (preserves existing overlays on failure)
+    const compileCmd = await exec(`sh /data/adb/modules/HideNavBar/compile_overlays.sh ${tmpCfg}`);
+    if (compileCmd.errno !== 0) {
+      await exec(`rm -f ${tmpCfg}`);
+      throw new Error(`Compilation failed: ${compileCmd.stderr || compileCmd.stdout || compileCmd.errno}`);
+    }
+
+    // 3. Promote candidate config only after compilation succeeds
+    const promoteCmd = await exec(`mv -f ${tmpCfg} ${finalCfg}`);
+    if (promoteCmd.errno !== 0) {
+      throw new Error(`Failed to finalize config: ${promoteCmd.stderr || promoteCmd.errno}`);
+    }
+
+    originalConfig = { ...currentConfig };
+    checkChanges();
     toast(dict.toast_saved);
 
-    // Run overlay compilation script
-    const compileCmd = await exec('sh /data/adb/modules/HideNavBar/compile_overlays.sh');
-    if (compileCmd.errno !== 0) {
-      throw new Error(`Compilation failed: ${compileCmd.stderr}`);
+    // 4. Reboot device
+    const rebootCmd = await exec('reboot || svc power reboot');
+    if (rebootCmd.errno !== 0) {
+      throw new Error(`Reboot failed: ${rebootCmd.stderr || rebootCmd.errno}`);
     }
-
-    // Reboot device
-    await exec('reboot || svc power reboot');
 
   } catch (err) {
     elements.btn_apply.disabled = false;
