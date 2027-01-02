@@ -20,6 +20,14 @@ else
     exit 1
 fi
 
+# Safe fallbacks in case config keys are missing or empty
+BH=${BH:-0.0}
+FH=${FH:-0.0}
+GS=${GS:-18.0}
+HKB=${HKB:-false}
+DBG=${DBG:-false}
+SD=${SD:-b}
+
 # Determine AAPT version to use first so the function can utilize it
 chmod +x "$MODPATH"/tools/*
 if "$MODPATH"/tools/aapt2 version >/dev/null 2>&1; then
@@ -40,6 +48,21 @@ else
     ZIPALIGN=zipalign
 fi
 
+API=$(getprop ro.build.version.sdk)
+
+# Check if PackageManager is ready (may be unavailable when flashing in recovery)
+PM_READY=false
+if pm path android >/dev/null 2>&1; then
+    PM_READY=true
+fi
+
+pkg_installed() {
+    if ! $PM_READY; then
+        return 0
+    fi
+    pm path "$1" >/dev/null 2>&1
+}
+
 # Helper function to compile, zipalign (16KB aligned), and sign an overlay package
 compile_and_sign_overlay() {
     # POSIX Parameter Map:
@@ -48,43 +71,38 @@ compile_and_sign_overlay() {
     # Compile resources
     "$MODPATH"/tools/"$AAPT" compile -v --dir "$MODPATH"/Mods/"$1"/res -o "$MODPATH"/"$4" || return 1
 
-    # Link resources against framework
+    # Link resources against framework matching device target SDK
     "$MODPATH"/tools/"$AAPT" link -v --no-resource-deduping -o "$MODPATH"/"$2" \
         -I /system/framework/framework-res.apk \
+        --min-sdk-version 29 \
+        --target-sdk-version "$API" \
         --manifest "$MODPATH"/Mods/"$1"/AndroidManifest.xml \
         "$MODPATH"/"$4"/* || return 1
 
-    # Align binary (16KB boundary for Android 15/16 compatibility)
+    # Align binary (16KB boundary for Android 15/16/17 compatibility)
     "$ZIPALIGN" -f -p 16 "$MODPATH"/"$2" "$MODPATH"/aligned.apk && \
         mv -f "$MODPATH"/aligned.apk "$MODPATH"/"$2" || return 1
 
     # Resolve the zipsigner jar once for both API levels
-    local JAR=$(ls "$MODPATH"/tools/zipsigner*.jar 2>/dev/null | head -n 1)
+    local JAR
+    JAR=$(ls "$MODPATH"/tools/zipsigner*.jar 2>/dev/null | head -n 1)
 
     # Sign APK package OR move to destination if signing is bypassed
     if [ "$API" -ge 30 ]; then
-        /apex/com.android.art/bin/dalvikvm -Djava.io.tmpdir="$TMPDIR" -Xnodex2oat -Xnoimage-dex2oat -cp "$JAR" com.topjohnwu.utils.ZipSigner "$MODPATH"/"$2" "$MODPATH"/"$3" 2>/dev/null \
-        || /apex/com.android.art/bin/dalvikvm -Djava.io.tmpdir="$TMPDIR" -Xnoimage-dex2oat -cp "$JAR" com.topjohnwu.utils.ZipSigner "$MODPATH"/"$2" "$MODPATH"/"$3" || return 1
-    elif [ "$API" -eq 29 ] && [ "$2" = "unsigned.apk" ]; then
-        # Legacy signing for Android 10 gestural overlays (requires standard dalvikvm path)
-        dalvikvm -Djava.io.tmpdir="$TMPDIR" -Xnodex2oat -Xnoimage-dex2oat -cp "$JAR" com.topjohnwu.utils.ZipSigner "$MODPATH"/"$2" "$MODPATH"/"$3" 2>/dev/null \
+        /apex/com.android.art/bin/dalvikvm -Djava.io.tmpdir="$TMPDIR" -Xnoimage-dex2oat -cp "$JAR" com.topjohnwu.utils.ZipSigner "$MODPATH"/"$2" "$MODPATH"/"$3" 2>/dev/null \
         || dalvikvm -Djava.io.tmpdir="$TMPDIR" -Xnoimage-dex2oat -cp "$JAR" com.topjohnwu.utils.ZipSigner "$MODPATH"/"$2" "$MODPATH"/"$3" || return 1
+    elif [ "$API" -eq 29 ] && [ "$2" = "unsigned.apk" ]; then
+        # Legacy signing for Android 10 gestural overlays
+        dalvikvm -Djava.io.tmpdir="$TMPDIR" -Xnoimage-dex2oat -cp "$JAR" com.topjohnwu.utils.ZipSigner "$MODPATH"/"$2" "$MODPATH"/"$3" || return 1
     else
-        # Move the APK to the final destination
         mv -f "$MODPATH"/"$2" "$MODPATH"/"$3" || return 1
     fi
 
     return 0
 }
 
-API=$(getprop ro.build.version.sdk)
-
-pkg_installed() {
-    pm path "$1" >/dev/null 2>&1
-}
-
 # Prepare clean directories
-rm -rf "$MODPATH"/unsigned*.apk
+rm -rf "$MODPATH"/unsigned*.apk "$MODPATH"/aligned.apk
 rm -rf "$MODPATH"/compiled*
 rm -rf "$MODPATH"/system/app
 mkdir -p "$MODPATH"/system/app
@@ -111,18 +129,23 @@ if [ "$API" -ge 29 ]; then
         TBS="${BH}dp"
     fi
 
+    # Larger bottom gesture area (Android 14+): zero only when bottom gestures are disabled
+    case "$GS" in
+        0|0.0|0.00|0.000) LGH="0.0dp" ;;
+        *) LGH="80.0dp" ;;
+    esac
+
     if [ "$API" -lt 32 ]; then
         sed -i '/taskbar_stashed_size/d' "$RES"
-    else
-        sed -i -e "s/0\.4dp/$TBS/g" "$RES"
     fi
-
     if [ "$API" -lt 34 ]; then
         sed -i '/config_navBarDefaultTransparent/d' "$MODPATH"/Mods/Qtmp/res/values/bools.xml
+        sed -i '/navigation_bar_gesture_larger_height/d' "$RES"
     fi
 
-    # Inject user settings into temporary overlay source (escape dots for exact match)
-    sed -i -e "s/0\.3/$BH/g" -e "s/0\.1/$FH/g" -e "s/0\.2/$GS/g" "$RES"
+    # Two-pass placeholder replacement to guarantee zero cross-collisions
+    sed -i -e "s/0\.3/__BH__/g" -e "s/0\.1/__FH__/g" -e "s/0\.2/__GS__/g" -e "s/0\.4dp/__TBS__/g" -e "s/0\.5dp/__LGH__/g" "$RES"
+    sed -i -e "s/__BH__/$BH/g" -e "s/__FH__/$FH/g" -e "s/__GS__/$GS/g" -e "s/__TBS__/$TBS/g" -e "s/__LGH__/$LGH/g" "$RES"
 
     for config in sw900dp sw600dp 440dpi xhdpi xxhdpi xxxhdpi; do
         mkdir -p "$MODPATH"/Mods/Qtmp/res/values-${config}/
@@ -138,14 +161,16 @@ if [ "$API" -ge 29 ]; then
     if [ "$API" -lt 35 ]; then
         if pkg_installed "com.google.android.apps.nexuslauncher"; then
             cp -rf "$MODPATH"/Mods/HPS1 "$MODPATH"/Mods/HPS1tmp
-            sed -i -e "s/0\.2/$BH/g" -e "s/0\.1/$FH/g" "$MODPATH"/Mods/HPS1tmp/res/values/dimens.xml
+            sed -i -e "s/0\.2/__BH__/g" -e "s/0\.1/__FH__/g" "$MODPATH"/Mods/HPS1tmp/res/values/dimens.xml
+            sed -i -e "s/__BH__/$BH/g" -e "s/__FH__/$FH/g" "$MODPATH"/Mods/HPS1tmp/res/values/dimens.xml
             mkdir -p "$MODPATH"/Mods/HPS1tmp/res/values-sw600dp-land/ "$MODPATH"/system/app/P/ "$MODPATH"/compiled2
             cp -rf "$MODPATH"/Mods/HPS1tmp/res/values/dimens.xml "$MODPATH"/Mods/HPS1tmp/res/values-sw600dp-land/
             compile_and_sign_overlay "HPS1tmp" "unsigned2.apk" "system/app/P/Pixel.apk" "compiled2" || { echo "Failed to compile HPS1"; exit 1; }
         fi
         if pkg_installed "com.android.launcher3"; then
             cp -rf "$MODPATH"/Mods/HPS2 "$MODPATH"/Mods/HPS2tmp
-            sed -i -e "s/0\.2/$BH/g" -e "s/0\.1/$FH/g" "$MODPATH"/Mods/HPS2tmp/res/values/dimens.xml
+            sed -i -e "s/0\.2/__BH__/g" -e "s/0\.1/__FH__/g" "$MODPATH"/Mods/HPS2tmp/res/values/dimens.xml
+            sed -i -e "s/__BH__/$BH/g" -e "s/__FH__/$FH/g" "$MODPATH"/Mods/HPS2tmp/res/values/dimens.xml
             mkdir -p "$MODPATH"/Mods/HPS2tmp/res/values-sw600dp-land/ "$MODPATH"/system/app/L/ "$MODPATH"/compiled3
             cp -rf "$MODPATH"/Mods/HPS2tmp/res/values/dimens.xml "$MODPATH"/Mods/HPS2tmp/res/values-sw600dp-land/
             compile_and_sign_overlay "HPS2tmp" "unsigned3.apk" "system/app/L/L3.apk" "compiled3" || { echo "Failed to compile HPS2"; exit 1; }
@@ -180,21 +205,21 @@ fi
 
 # Clean up temporary build folders
 rm -rf "$MODPATH"/compiled*
-rm -rf "$MODPATH"/unsigned*.apk
+rm -rf "$MODPATH"/unsigned*.apk "$MODPATH"/aligned.apk
 rm -rf "$MODPATH"/Mods/Qtmp "$MODPATH"/Mods/HPS1tmp "$MODPATH"/Mods/HPS2tmp
 
 # Apply dynamic (rebootless) back gesture configuration
 if [ "$DBG" = true ]; then
     if [ "$SD" = "l" ]; then
-        settings put secure back_gesture_inset_scale_left -1
-        settings delete secure back_gesture_inset_scale_right &>/dev/null
+        settings put secure back_gesture_inset_scale_left -1 >/dev/null 2>&1
+        settings delete secure back_gesture_inset_scale_right >/dev/null 2>&1
     else
-        settings put secure back_gesture_inset_scale_left -1
-        settings put secure back_gesture_inset_scale_right -1
+        settings put secure back_gesture_inset_scale_left -1 >/dev/null 2>&1
+        settings put secure back_gesture_inset_scale_right -1 >/dev/null 2>&1
     fi
 else
-    settings delete secure back_gesture_inset_scale_left &>/dev/null
-    settings delete secure back_gesture_inset_scale_right &>/dev/null
+    settings delete secure back_gesture_inset_scale_left >/dev/null 2>&1
+    settings delete secure back_gesture_inset_scale_right >/dev/null 2>&1
 fi
 
 echo "Compilation completed successfully!"

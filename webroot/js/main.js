@@ -78,6 +78,7 @@ const translations = {
     btn_reboot: "Neustart",
     btn_apply: "Anwenden & Neustart",
     toast_saved: "Einstellungen übernommen! Neustart...",
+    applied_instantly: "Sofort übernommen!",
     toast_rebooting: "Neustart...",
     toast_error: "Fehler aufgetreten: "
   },
@@ -117,6 +118,7 @@ const translations = {
     btn_reboot: "Reiniciar",
     btn_apply: "Aplicar y Reiniciar",
     toast_saved: "¡Ajustes aplicados! Reiniciando...",
+    applied_instantly: "¡Aplicado al instante!",
     toast_rebooting: "Reiniciando...",
     toast_error: "Ocurrió un error: "
   },
@@ -156,6 +158,7 @@ const translations = {
     btn_reboot: "Redémarrer",
     btn_apply: "Appliquer & Redémarrer",
     toast_saved: "Paramètres appliqués ! Redémarrage...",
+    applied_instantly: "Appliqué instantanément !",
     toast_rebooting: "Redémarrage...",
     toast_error: "Une erreur est survenue : "
   },
@@ -195,6 +198,7 @@ const translations = {
     btn_reboot: "Reboot",
     btn_apply: "Terapkan & Reboot",
     toast_saved: "Pengaturan diterapkan! Reboot...",
+    applied_instantly: "Langsung diterapkan!",
     toast_rebooting: "Reboot...",
     toast_error: "Terjadi kesalahan: "
   },
@@ -234,6 +238,7 @@ const translations = {
     btn_reboot: "Riavvia",
     btn_apply: "Applica & Riavvia",
     toast_saved: "Impostazioni applicate! Riavvio...",
+    applied_instantly: "Applicato all'istante!",
     toast_rebooting: "Riavvio...",
     toast_error: "Si è verificato un errore: "
   },
@@ -273,6 +278,7 @@ const translations = {
     btn_reboot: "Reiniciar",
     btn_apply: "Aplicar e Reiniciar",
     toast_saved: "Configurações aplicadas! Reiniciando...",
+    applied_instantly: "Aplicado instantaneamente!",
     toast_rebooting: "Reiniciando...",
     toast_error: "Ocorreu um erro: "
   },
@@ -312,6 +318,7 @@ const translations = {
     btn_reboot: "Перезагрузить",
     btn_apply: "Применить и перезагрузить",
     toast_saved: "Настройки применены! Перезагрузка...",
+    applied_instantly: "Применено мгновенно!",
     toast_rebooting: "Перезагрузка...",
     toast_error: "Произошла ошибка: "
   },
@@ -351,6 +358,7 @@ const translations = {
     btn_reboot: "Yeniden Başlat",
     btn_apply: "Uygula & Yeniden Başlat",
     toast_saved: "Ayarlar uygulandı! Yeniden başlatılıyor...",
+    applied_instantly: "Anında uygulandı!",
     toast_rebooting: "Yeniden başlatılıyor...",
     toast_error: "Bir hata oluştu: "
   },
@@ -390,6 +398,7 @@ const translations = {
     btn_reboot: "重启设备",
     btn_apply: "应用并重启",
     toast_saved: "设置应用成功！正在重新启动...",
+    applied_instantly: "已立即应用！",
     toast_rebooting: "正在重启...",
     toast_error: "发生错误: "
   }
@@ -397,7 +406,7 @@ const translations = {
 
 // Global states
 let systemLanguage = 'en';
-let sdkVersion = 34; // Default to Android 14
+let sdkVersion = 37; // Default to Android 17
 
 // Local Storage cached state to check for changes
 let originalConfig = {};
@@ -847,7 +856,8 @@ function checkChanges() {
 // 8. Write config to disk & run apply_settings compiler
 async function saveAndRecompile() {
   const dict = translations[systemLanguage] || translations.en;
-  
+  elements.btn_apply.disabled = true;
+
   try {
     // Only bump 0 -> 1.0 for GCAM theme matching; never overwrite non-zero user values.
     let bhVal = currentConfig.BH;
@@ -874,8 +884,8 @@ VAR4=${currentConfig.VAR4}
 VAR5=${currentConfig.VAR5}
 GCAM=${currentConfig.GCAM}`;
 
-    // Write config file to data path
-    const writeCmd = await exec(`echo "${configContent}" > /data/adb/HideNavBar_config.sh`);
+    // Write config file to data path safely via heredoc
+    const writeCmd = await exec(`cat <<'EOF' > /data/adb/HideNavBar_config.sh\n${configContent}\nEOF`);
     if (writeCmd.errno !== 0) {
       throw new Error(`Failed to write config file: ${writeCmd.stderr}`);
     }
@@ -892,6 +902,7 @@ GCAM=${currentConfig.GCAM}`;
     await exec('reboot || svc power reboot');
 
   } catch (err) {
+    elements.btn_apply.disabled = false;
     alert(dict.toast_error + err.message);
   }
 }

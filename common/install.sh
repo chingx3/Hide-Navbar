@@ -19,7 +19,8 @@ fi
 
 LNG="$MODPATH"/Lang/"$LANGS"/"$LANGS"
 
-if [ -d "/data/adb/ksu" ] || [ -d "/data/adb/ap" ]; then
+# Metamodule check applies to KernelSU/APatch only (never Magisk)
+if $KSU; then
     METAMODULE_FOUND=false
     METAMODULE_DISABLED=false
     for PROP in /data/adb/modules/*/module.prop; do
@@ -49,6 +50,20 @@ fi
 # ----------------------------------------------------------------------------------------
 # 1. LOAD CONFIGURATION OR COMMENCE INTERACTIVE VOLUME KEY SETUP
 # ----------------------------------------------------------------------------------------
+GS=18.0
+BH=0.0
+FH=0.0
+HKB=false
+DBG=false
+SD=b
+HD=false
+VAR3=a
+VAR4=a
+VAR5=a
+GCAM=false
+SS=false
+HIDE=false
+
 if [ -f /data/adb/HideNavBar_config.sh ] && $KSU; then
     ui_print "     Loading saved configuration..."
     . /data/adb/HideNavBar_config.sh
@@ -146,7 +161,7 @@ else
     if [ "$SS" = true ] ; then
          cat "$LNG"9.txt
          if $VKSEL; then
-          if [ "$FH" = 0 ] ; then
+          if [ "$FH" = "0" ] || [ "$FH" = "0.0" ] ; then
           BH=1.0
           FH=1.0
           else
@@ -173,8 +188,8 @@ else
          DBG=true
          else
          DBG=false
-         settings delete secure back_gesture_inset_scale_left &>/dev/null
-         settings delete secure back_gesture_inset_scale_right &>/dev/null
+         settings delete secure back_gesture_inset_scale_left >/dev/null 2>&1
+         settings delete secure back_gesture_inset_scale_right >/dev/null 2>&1
          fi
     fi
 
@@ -183,11 +198,11 @@ else
          cat "$LNG"6.txt
          if $VKSEL; then
          SD=l
-         settings put secure back_gesture_inset_scale_left -1 &>/dev/null
+         settings put secure back_gesture_inset_scale_left -1 >/dev/null 2>&1
          else
          SD=b
-         settings put secure back_gesture_inset_scale_left -1 &>/dev/null
-         settings put secure back_gesture_inset_scale_right -1 &>/dev/null
+         settings put secure back_gesture_inset_scale_left -1 >/dev/null 2>&1
+         settings put secure back_gesture_inset_scale_right -1 >/dev/null 2>&1
          fi
     fi
 

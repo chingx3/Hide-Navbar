@@ -1,7 +1,7 @@
 id=HideNavBar
-name=NavTweaks (former Fullscren/Immersive gestures) (Q-W)
-version=v30.0
-versionCode=74
+name=NavTweaks (former Fullscreen/Immersive gestures) (A10-A17 AOSP)
+version=v31.0-a17-aosp
+versionCode=75
 author=DanGLES3
 description=Customize Android 10-17's navigation gestures
 support=https://t.me/dnmgsk

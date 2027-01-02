@@ -6,36 +6,47 @@
 # adjust the Google Keyboard padding property.
 # ---------------------------------------------------------
 MOD_DIR="/data/adb/modules"
+RESETPROP=$(command -v resetprop 2>/dev/null)
+[ -z "$RESETPROP" ] && [ -x /data/adb/ksu/bin/resetprop ] && RESETPROP=/data/adb/ksu/bin/resetprop
+[ -z "$RESETPROP" ] && [ -x /data/adb/magisk/resetprop ] && RESETPROP=/data/adb/magisk/resetprop
 
-if [ ! -f "$MOD_DIR/rboard-themes_addon/system.prop" ] && \
+if [ -n "$RESETPROP" ] && \
+   [ ! -f "$MOD_DIR/rboard-themes_addon/system.prop" ] && \
    [ ! -f "$MOD_DIR/gboardnavbar/system.prop" ] && \
    [ ! -f "$MOD_DIR/rboard-themes/system.prop" ]; then
-
-    # Apply the property only when the above files do NOT exist
-    resetprop ro.com.google.ime.kb_pad_port_b 1.0
-
+    "$RESETPROP" ro.com.google.ime.kb_pad_port_b 1.0
 fi
 
 # ---------------------------------------------------------
-# 2. BOOT COMPLETION CHECK
-# Wait in a loop until Android signals that booting is 100% finished.
+# 2. BOOT & OVERLAY SERVICE READINESS CHECK
+# Wait until boot completes AND OverlayManagerService finishes
+# registering user-0 overlays before enabling them.
 # ---------------------------------------------------------
 while [ "$(getprop sys.boot_completed | tr -d '\r')" != "1" ]; do
     sleep 1
 done
 
-# Give the system an extra 4 seconds to stabilize before applying overlays
-sleep 4
+tries=0
+INSTALLED_OVERLAYS=""
+while [ "$tries" -lt 25 ]; do
+    INSTALLED_OVERLAYS=$(cmd overlay list 2>/dev/null)
+    case "$INSTALLED_OVERLAYS" in
+        *com.android.internal.systemui.navobar.gestural*|*com.dan.overlayi*|*dan.overlaya*)
+            break
+            ;;
+    esac
+    tries=$((tries + 1))
+    sleep 1
+done
 
 # ---------------------------------------------------------
-# 3. ENABLE OVERLAYS (AOSP / Custom ROM focused)
+# 3. ENABLE & PRIORITIZE OVERLAYS (AOSP / Custom ROM focused)
 # Enable only overlays installed on this device.
 # On Android 15+ (API 35+), disable legacy launcher Taskbar
 # size overlays (dan.overlayd / dan.aosp) so Quickstep Recents
 # gestures never stall while framework taskbar_stashed_size=1px.
 # ---------------------------------------------------------
 API=$(getprop ro.build.version.sdk)
-INSTALLED_OVERLAYS=$(cmd overlay list 2>/dev/null)
 
 OVERLAYS="
 com.android.internal.systemui.navobar.gestural
@@ -56,6 +67,6 @@ for overlay in $OVERLAYS; do
     fi
     if echo "$INSTALLED_OVERLAYS" | grep -qE "(^|[[:space:]])${overlay}([[:space:]]|$)"; then
         cmd overlay enable "$overlay" >/dev/null 2>&1
-        sleep 1
+        cmd overlay set-priority "$overlay" highest >/dev/null 2>&1
     fi
 done

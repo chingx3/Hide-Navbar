@@ -11,12 +11,19 @@ This Magisk Module lets you tweak the appearence of Android 10-15's navigation b
 ## Fork Notes
 Modified with Gemini 4 for AOSP / Custom ROMs on Android 10-17 (tested on Mi 9T running PixelOS 17.2):
 - Sets framework `taskbar_stashed_size` to `1px` when hiding the navbar (`BH=0`) on Android 15+ (API 35+), keeping `navigationBars` at 1 physical pixel with `sideHint=BOTTOM` so Quickstep `LauncherSwipeHandlerV2` never stalls on `LAST_TASK` when cancelling Recents, while eliminating the `24dp` bottom gap.
-- Sets `config_navBarDefaultTransparent=true` on Android 14+ (API 34+) and enables `com.android.internal.systemui.navbar.transparent` when present to prevent the brief black 1px flash during app Starting Windows.
+- Sets `config_navBarDefaultTransparent=true` on Android 14+ (API 34+) and enables `com.android.internal.systemui.navbar.transparent` when present.
+- Adds `input_method_navigation_bar_height` (keyboard space on large screens) and `navigation_bar_gesture_larger_height` (`0dp` only when bottom gestures are disabled, otherwise `80dp`) in `Mods/QS`.
 - Skips legacy `HPS1` (`dan.overlayd`) and `HPS2` (`dan.aosp`) launcher size overlays on API 35+ (preserving Taskbar/Recents animations on both Pixel Launcher and AOSP Launcher3 ROMs).
-- Auto-detects installed AOSP/Pixel packages via `pm path` in `compile_overlays.sh`, avoids mutating `Mods/HPS*` templates in-place, and skips unused OEM overlays.
-- Updates `tools/service.sh` to only enable installed overlays (reducing `logcat` spam).
-- Fixes WebUI config bugs in `webroot/js/main.js` (`GCAM` overwriting non-zero `BH`/`FH`, `FH=0` mutating `HKB`/`HD`/`VAR3-5`, `DBG`/`SD` not persisted, missing `applied_instantly` toast key, and `GS=0` slider state).
-- Escapes regex dots in `sed` replacements inside `compile_overlays.sh` and removes upstream `updateJson` from `module.prop`.
+- Hardens `compile_overlays.sh`: matches overlay `targetSdkVersion` to device API, uses two-pass placeholder replacement to prevent `sed` cross-collisions, removes `-Xnodex2oat` for modern ART `ZipSigner`, adds `PM_READY` recovery fallback, avoids mutating `Mods/HPS*` templates in-place, and skips unused OEM overlays.
+- Hardens `tools/service.sh`: resolves `resetprop` path across Magisk/KernelSU, waits up to 25s for `OverlayManagerService` user-0 initialization before enabling installed overlays, and sets overlay priority to `highest`.
+- Hardens `common/install.sh`: initializes config defaults, fixes `FH=0.0` check, uses POSIX redirections, and skips metamodule check on Magisk.
+- Fixes WebUI bugs in `webroot/js/main.js` (`GCAM` overwriting non-zero `BH`/`FH`, `FH=0` mutating `HKB`/`HD`/`VAR3-5`, `DBG`/`SD` not persisted, `GS=0` slider state, double-click guard on Apply & Reboot, heredoc config write, and 10-language `applied_instantly` translations).
+- Adds `.gitattributes` enforcing LF line endings for shell scripts and `.prop` files, and removes upstream `updateJson` from `module.prop`.
+
+### Credits (Fork)
+- [DanGLVK/Hide-Navbar](https://github.com/DanGLVK/Hide-Navbar) for the original NavTweaks / Hide-Navbar module and Android 17 framework dimension ideas (`input_method_navigation_bar_height`, `navigation_bar_gesture_larger_height`) from v31.0.
+- [FatVenom/Hide-Navbar-A17](https://github.com/FatVenom/Hide-Navbar-A17) for Android 17 build/boot/WebUI reliability improvements (`--target-sdk-version`, two-pass `sed` placeholders, ART `ZipSigner` fix, `PM_READY` fallback, `OverlayManagerService` readiness wait, `set-priority highest`, `resetprop` lookup, `.gitattributes`, and WebUI translations/double-click guard).
+- Modified and verified with Gemini 4.
 
 ## Installation 
 1. Flash the module
