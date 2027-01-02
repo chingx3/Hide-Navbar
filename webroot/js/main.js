@@ -597,8 +597,8 @@ async function loadCurrentConfig() {
     elements.val_keyboard_space.textContent = def;
   }
   
-  // Show/Hide Keyboard Buttons container depending on Space (hide if 0)
-  toggleKeyboardButtonsVisibility(frameHeightVal > 0);
+  // Always keep Hide Keyboard Buttons and Hide Pill visible regardless of FH
+  toggleKeyboardButtonsVisibility(true);
 
   // 5. Hide Keyboard Buttons
   elements.opt_hide_keyboard_buttons.checked = (currentConfig.HKB === 'true' || currentConfig.HKB === true);
@@ -700,7 +700,6 @@ function setupEventListeners() {
     elements.val_keyboard_space.textContent = val;
     currentConfig.FH = val;
 
-    toggleKeyboardButtonsVisibility(val > 0);
     // Do not silently mutate HKB, HD, VAR3, VAR4, or VAR5 when sliding FH.
     checkChanges();
   });

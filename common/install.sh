@@ -64,7 +64,7 @@ GCAM=false
 SS=false
 HIDE=false
 
-if [ -f /data/adb/HideNavBar_config.sh ] && $KSU; then
+if [ -f /data/adb/HideNavBar_config.sh ]; then
     ui_print "     Loading saved configuration..."
     . /data/adb/HideNavBar_config.sh
 else

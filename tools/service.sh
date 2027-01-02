@@ -28,7 +28,7 @@ done
 
 tries=0
 INSTALLED_OVERLAYS=""
-while [ "$tries" -lt 25 ]; do
+while [ "$tries" -lt 60 ]; do
     INSTALLED_OVERLAYS=$(cmd overlay list 2>/dev/null)
     case "$INSTALLED_OVERLAYS" in
         *com.android.internal.systemui.navobar.gestural*|*com.dan.overlayi*|*dan.overlaya*)
@@ -38,6 +38,7 @@ while [ "$tries" -lt 25 ]; do
     tries=$((tries + 1))
     sleep 1
 done
+[ -z "$INSTALLED_OVERLAYS" ] && INSTALLED_OVERLAYS=$(cmd overlay list 2>/dev/null)
 
 # ---------------------------------------------------------
 # 3. ENABLE & PRIORITIZE OVERLAYS (AOSP / Custom ROM focused)
